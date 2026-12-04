@@ -20,7 +20,9 @@ try {
     await page.locator(".person").first().waitFor();
     assert.equal(await page.locator(".person").count(), 32);
     const transform = () =>
-      page.locator(".canopy > g").getAttribute("transform");
+      page
+        .locator(".react-flow__viewport")
+        .evaluate((el) => el.style.transform);
     const k = async () =>
       Number((await transform()).match(/scale\(([^)]+)/)[1]);
     const initial = await k();
@@ -50,6 +52,14 @@ try {
       await page.mouse.up();
       assert.notEqual(await transform(), before);
     }
+    const firstPerson = page.getByRole("button", {
+      name: "Ruth Ellis",
+      exact: true,
+    });
+    await firstPerson.click();
+    await page.locator(".profile").waitFor();
+    assert.match(await page.locator(".profile h2").innerText(), /Ruth Ellis/);
+    assert.ok((await page.locator(".canopy-connectors path").count()) > 0);
     await page.getByRole("searchbox").fill("Maya");
     await page.locator(".results button").first().click();
     assert.match(page.url(), /person=I9/);

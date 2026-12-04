@@ -37,7 +37,7 @@ The generator lays out individuals and family junctions before publication. Pers
 
 - `src/gedcom.ts` and `src/layout.ts` import the supported GEDCOM fields and compute the graph.
 - `src/build.ts` produces the static assets, data and thumbnails.
-- `viewer/` contains the React interface, D3 zoom gestures and residence map.
+- `viewer/` contains the React Flow canopy, zoom controls and residence map.
 - `sample/` contains the fictional GEDCOM, local images and example city coordinates.
 
 ```sh

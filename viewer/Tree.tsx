@@ -1,8 +1,61 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { select } from "d3-selection";
-import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
-import type { Site } from "../src/model.ts";
-import { canopyNodeWidth, lifeDates } from "../src/model.ts";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  ReactFlow,
+  ViewportPortal,
+  useViewportStore,
+  type Node,
+  type NodeProps,
+  type ReactFlowInstance,
+  type ViewportStore,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import {
+  canopyNodeWidth,
+  lifeDates,
+  type Person,
+  type Site,
+} from "../src/model.ts";
+
+type PersonNode = Node<
+  { person: Person; index: number; active: boolean },
+  "person"
+>;
+const zoomLevel = (state: ViewportStore) =>
+  state.transform[2] < 0.6
+    ? "overview"
+    : state.transform[2] < 1.3
+      ? "family"
+      : "detail";
+
+function PersonCard({ data }: NodeProps<PersonNode>) {
+  const level = useViewportStore(zoomLevel);
+  const { person, index, active } = data;
+  const dates = level === "detail" ? lifeDates(person) : "";
+  return (
+    <div className="person" title={person.name}>
+      <span
+        className={"node-avatar" + (active ? " active" : "")}
+        style={{ background: index % 2 ? "#c7e0eb" : "#cde6d8" }}
+      >
+        {person.photo ? <img src={person.photo} alt="" /> : person.initials}
+      </span>
+      {(level !== "overview" || active || index < 2) && (
+        <span className="node-caption">
+          {level === "detail" ? person.name : person.given.split(" ")[0]}
+          {dates && <small>{dates}</small>}
+        </span>
+      )}
+    </div>
+  );
+}
+const nodeTypes = { person: PersonCard };
+
 export function Tree({
   data,
   selected,
@@ -14,183 +67,134 @@ export function Tree({
   focus: number;
   onSelect: (id: string) => void;
 }) {
-  const svg = useRef<SVGSVGElement>(null),
-    behavior = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
-  const [view, setView] = useState(zoomIdentity);
+  const host = useRef<HTMLElement>(null);
+  const [flow, setFlow] = useState<ReactFlowInstance<PersonNode> | null>(null);
   const { diagram } = data;
-  function fit() {
-    const el = svg.current,
-      b = behavior.current;
-    if (!el || !b) return;
-    const w = el.clientWidth,
-      h = el.clientHeight;
-    const k = Math.min(
-      (w - 30) / diagram.width,
-      (h - 52) / diagram.height,
-      1.55,
+  const nodes = useMemo<PersonNode[]>(
+    () =>
+      data.people.map((person, index) => {
+        const center = diagram.positions[person.id],
+          width = canopyNodeWidth(person);
+        return {
+          id: person.id,
+          type: "person",
+          position: { x: center.x - width / 2, y: center.y - 50 },
+          width,
+          height: 100,
+          ariaLabel: person.name,
+          ariaRole: "button",
+          data: { person, index, active: person.id === selected },
+        };
+      }),
+    [data.people, diagram, selected],
+  );
+  const fit = useCallback(() => {
+    if (!flow || !host.current) return;
+    const { clientWidth: w, clientHeight: h } = host.current;
+    const zoom = Math.max(
+      0.003,
+      Math.min((w - 30) / diagram.width, (h - 52) / diagram.height, 1.55),
     );
-    select(el).call(
-      b.transform,
-      zoomIdentity
-        .translate((w - diagram.width * k) / 2, (h - diagram.height * k) / 2)
-        .scale(k),
-    );
-  }
-  function scale(factor: number) {
-    if (svg.current && behavior.current)
-      select(svg.current).call(behavior.current.scaleBy, factor);
-  }
-  useLayoutEffect(() => {
-    const el = svg.current!;
-    const b = zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.003, 5])
-      .clickDistance(5)
-      .on("zoom", (e) => setView(e.transform));
-    behavior.current = b;
-    select(el).call(b);
-    let previousWidth = el.clientWidth;
+    void flow.setViewport({
+      x: (w - diagram.width * zoom) / 2,
+      y: (h - diagram.height * zoom) / 2,
+      zoom,
+    });
+  }, [flow, diagram]);
+  useEffect(() => {
+    fit();
+    const el = host.current!;
+    let width = el.clientWidth;
     const observer = new ResizeObserver(() => {
-      if (previousWidth !== el.clientWidth) {
-        previousWidth = el.clientWidth;
+      if (width !== el.clientWidth) {
+        width = el.clientWidth;
         fit();
       }
     });
     observer.observe(el);
-    fit();
-    return () => {
-      observer.disconnect();
-      select(el).on(".zoom", null);
-    };
-  }, [diagram]);
+    return () => observer.disconnect();
+  }, [fit]);
   useEffect(() => {
-    if (!selected || !focus || !svg.current || !behavior.current) return;
-    const el = svg.current,
-      p = diagram.positions[selected];
-    if (p)
-      select(el).call(
-        behavior.current.transform,
-        zoomIdentity
-          .translate(
-            el.clientWidth / 2 - p.x * 1.8,
-            el.clientHeight / 2 - p.y * 1.8,
-          )
-          .scale(1.8),
-      );
-  }, [selected, focus, diagram]);
-  const level = view.k < 0.6 ? "overview" : view.k < 1.3 ? "family" : "detail";
+    if (flow && focus && diagram.positions[selected]) {
+      const { x, y } = diagram.positions[selected];
+      void flow.setCenter(x, y, { zoom: 1.8 });
+    }
+  }, [flow, selected, focus, diagram]);
   return (
-    <section className="canvas">
+    <section
+      className="canvas"
+      ref={host}
+      tabIndex={0}
+      aria-label="Family canopy"
+      onKeyDown={(e) => {
+        if (!flow) return;
+        const id = (e.target as HTMLElement)
+          .closest(".react-flow__node")
+          ?.getAttribute("data-id");
+        const { x, y, zoom } = flow.getViewport();
+        if (id && (e.key === "Enter" || e.key === " ")) onSelect(id);
+        else if (e.key === "+" || e.key === "=") void flow.zoomIn();
+        else if (e.key === "-") void flow.zoomOut();
+        else if (e.key === "0") fit();
+        else if (
+          e.key === "ArrowLeft" ||
+          e.key === "ArrowRight" ||
+          e.key === "ArrowUp" ||
+          e.key === "ArrowDown"
+        ) {
+          void flow.setViewport({
+            x:
+              x +
+              (e.key === "ArrowLeft" ? 50 : e.key === "ArrowRight" ? -50 : 0),
+            y: y + (e.key === "ArrowUp" ? 50 : e.key === "ArrowDown" ? -50 : 0),
+            zoom,
+          });
+        } else return;
+        e.preventDefault();
+      }}
+    >
+      <ReactFlow<PersonNode>
+        nodes={nodes}
+        nodeTypes={nodeTypes}
+        onInit={setFlow}
+        onNodeClick={(_, node) => onSelect(node.id)}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        nodesFocusable
+        disableKeyboardA11y
+        deleteKeyCode={null}
+        minZoom={0.003}
+        maxZoom={5}
+      >
+        <ViewportPortal>
+          <svg
+            className="canopy-connectors"
+            aria-hidden="true"
+            width={diagram.width}
+            height={diagram.height}
+          >
+            {diagram.paths.map((d, i) => (
+              <path
+                key={i}
+                d={d}
+                fill="none"
+                stroke="#529079"
+                strokeWidth={2}
+              />
+            ))}
+          </svg>
+        </ViewportPortal>
+      </ReactFlow>
       <div className="tools">
         <button onClick={fit}>Fit tree</button>
-        <button aria-label="Zoom out" onClick={() => scale(0.72)}>
+        <button aria-label="Zoom out" onClick={() => void flow?.zoomOut()}>
           −
         </button>
-        <button aria-label="Zoom in" onClick={() => scale(1.4)}>
+        <button aria-label="Zoom in" onClick={() => void flow?.zoomIn()}>
           +
         </button>
       </div>
-      <svg
-        ref={svg}
-        className="canopy"
-        tabIndex={0}
-        aria-label="Family canopy. Arrow keys pan, plus and minus zoom, zero fits the tree."
-        onKeyDown={(e) => {
-          if (e.key === "+" || e.key === "=") scale(1.4);
-          else if (e.key === "-") scale(0.72);
-          else if (e.key === "0") fit();
-          else if (
-            ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"].includes(
-              e.key,
-            ) &&
-            behavior.current
-          ) {
-            select(svg.current!).call(
-              behavior.current.translateBy,
-              ({ ArrowLeft: 50, ArrowRight: -50 }[e.key] ?? 0) / view.k,
-              ({ ArrowUp: 50, ArrowDown: -50 }[e.key] ?? 0) / view.k,
-            );
-          } else return;
-          e.preventDefault();
-        }}
-      >
-        <defs>
-          <clipPath id="avatar">
-            <circle r="24" />
-          </clipPath>
-        </defs>
-        <g transform={view.toString()}>
-          {diagram.paths.map((d, i) => (
-            <path key={i} d={d} fill="none" stroke="#529079" strokeWidth={2} />
-          ))}
-          {data.people.map((p, i) => {
-            const loc = diagram.positions[p.id],
-              active = p.id === selected;
-            const showLabel = level !== "overview" || active || i < 2;
-            const dates = level === "detail" ? lifeDates(p) : "";
-            const width = canopyNodeWidth(p);
-            return (
-              <g
-                className="person"
-                key={p.id}
-                role="button"
-                aria-label={p.name}
-                tabIndex={0}
-                onClick={() => onSelect(p.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelect(p.id);
-                  }
-                }}
-                transform={`translate(${loc.x} ${loc.y})`}
-              >
-                <title>{p.name}</title>
-                <rect
-                  x="-38"
-                  y="-50"
-                  width="76"
-                  height="100"
-                  fill="transparent"
-                />
-                <path
-                  d="M0 -50V-24 M0 24V50"
-                  stroke="#529079"
-                  strokeWidth="2"
-                />
-                <circle
-                  r={active ? 28 : 25}
-                  fill={active ? "#f2cc66" : "white"}
-                />
-                <circle r="24" fill={i % 2 ? "#c7e0eb" : "#cde6d8"} />
-                {p.photo ? (
-                  <image
-                    href={p.photo}
-                    x="-24"
-                    y="-24"
-                    width="48"
-                    height="48"
-                    clipPath="url(#avatar)"
-                  />
-                ) : (
-                  <text className="initial" y="7">
-                    {p.initials}
-                  </text>
-                )}
-                {showLabel && (
-                  <g className="caption">
-                    <rect x={-width / 2} y="28" width={width} height={dates ? 23 : 14}
-                      rx="3" fill="#f7fbf8" />
-                    <text className="label" y="38">
-                      {level === "detail" ? p.name : p.given.split(" ")[0]}
-                    </text>
-                    {dates && <text className="dates" y="48">{dates}</text>}
-                  </g>
-                )}
-              </g>
-            );
-          })}
-        </g>
-      </svg>
     </section>
   );
 }
