@@ -32,3 +32,13 @@ export interface Site extends Archive {
   diagram: Diagram;
   cities: Record<string, [number, number]>;
 }
+
+export function lifeDates(person: Person): string {
+  return [person.birth, person.death].filter(Boolean).join(" – ");
+}
+
+// Allow one em per character plus a small gutter for the two caption lines.
+export function canopyNodeWidth(person: Person): number {
+  return Math.max(76, Array.from(person.name).length * 10 + 8,
+    Array.from(lifeDates(person)).length * 8 + 8);
+}

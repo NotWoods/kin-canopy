@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
 import type { Site } from "../src/model.ts";
+import { canopyNodeWidth, lifeDates } from "../src/model.ts";
 export function Tree({
   data,
   selected,
@@ -124,6 +125,9 @@ export function Tree({
           {data.people.map((p, i) => {
             const loc = diagram.positions[p.id],
               active = p.id === selected;
+            const showLabel = level !== "overview" || active || i < 2;
+            const dates = level === "detail" ? lifeDates(p) : "";
+            const width = canopyNodeWidth(p);
             return (
               <g
                 className="person"
@@ -172,24 +176,15 @@ export function Tree({
                     {p.initials}
                   </text>
                 )}
-                {(level !== "overview" || active || i < 2) && (
-                  <text
-                    className="label"
-                    y="38"
-                    textLength={
-                      (level === "detail" ? p.name : p.given).length > 12
-                        ? 74
-                        : undefined
-                    }
-                    lengthAdjust="spacingAndGlyphs"
-                  >
-                    {level === "detail" ? p.name : p.given.split(" ")[0]}
-                  </text>
-                )}
-                {level === "detail" && (p.birth || p.death) && (
-                  <text className="dates" y="50">
-                    {[p.birth, p.death].filter(Boolean).join(" – ")}
-                  </text>
+                {showLabel && (
+                  <g className="caption">
+                    <rect x={-width / 2} y="28" width={width} height={dates ? 23 : 14}
+                      rx="3" fill="#f7fbf8" />
+                    <text className="label" y="38">
+                      {level === "detail" ? p.name : p.given.split(" ")[0]}
+                    </text>
+                    {dates && <text className="dates" y="48">{dates}</text>}
+                  </g>
                 )}
               </g>
             );

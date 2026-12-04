@@ -190,6 +190,8 @@ input {
 .dates,
 .map text {
   font: 600 10px system-ui;
+}
+.map text {
   paint-order: stroke;
   stroke: #f7fbf8;
   stroke-width: 4px;
