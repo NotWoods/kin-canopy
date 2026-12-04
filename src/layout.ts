@@ -1,10 +1,11 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkNode } from "elkjs/lib/elk-api";
 import type { Archive, Diagram } from "./model.ts";
+import { canopyNodeWidth } from "./model.ts";
 export async function layout(archive: Archive): Promise<Diagram> {
   const nodes = archive.people.map((p) => ({
     id: "p:" + p.id,
-    width: 76,
+    width: canopyNodeWidth(p),
     height: 100,
   }));
   const edges: { id: string; sources: string[]; targets: string[] }[] = [];
@@ -39,7 +40,7 @@ export async function layout(archive: Archive): Promise<Diagram> {
   const positions = Object.fromEntries(
     graph
       .children!.filter((n) => n.id.startsWith("p:"))
-      .map((n) => [n.id.slice(2), { x: n.x! + 38, y: n.y! + 50 }]),
+      .map((n) => [n.id.slice(2), { x: n.x! + n.width! / 2, y: n.y! + 50 }]),
   );
   const paths = (graph.edges ?? []).flatMap((e) =>
     (e.sections ?? []).map((s) =>
